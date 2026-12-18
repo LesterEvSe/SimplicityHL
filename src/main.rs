@@ -1,116 +1,19 @@
+mod cli;
+
 use base64::display::Base64Display;
 use base64::engine::general_purpose::STANDARD;
 use clap::{Arg, ArgAction, Command};
 
-use simplicityhl::ast::{BitcoinJetHinter, CoreJetHinter, ElementsJetHinter, JetHinter};
 use simplicityhl::error::should_color;
 use simplicityhl::version::SimcDirective;
 use simplicityhl::{
-    resolution::DependencyMapBuilder, source::CanonPath, source::CanonSourceFile, AbiMeta,
-    TemplateAst,
+    resolution::DependencyMapBuilder, source::CanonPath, source::CanonSourceFile, TemplateAst,
 };
 use simplicityhl::{UnstableFeature, UnstableFeatures};
 use std::path::Path;
-use std::str::FromStr;
-use std::{env, fmt, io};
+use std::{env, io};
 
-#[cfg_attr(feature = "serde", derive(serde::Serialize))]
-/// The compilation output.
-struct Output {
-    /// Simplicity program result, base64 encoded.
-    program: String,
-    /// Simplicity witness result, base64 encoded, if the .wit file was provided.
-    witness: Option<String>,
-    /// Simplicity program ABI metadata to the program which the user provides.
-    abi_meta: Option<AbiMeta>,
-    /// Commitment Merkle Root (CMR) of the program, hex encoded.
-    cmr: String,
-    /// Version of the compiler that produced this output. Different compiler
-    /// versions can produce different CMRs from the same source, so the version
-    /// travels with the artifact as metadata (it is not part of the program).
-    compiler_version: &'static str,
-    /// Compilation target used to select the jet set. Different targets can
-    /// produce different CMRs from the same source and compiler version.
-    target: String,
-}
-
-impl fmt::Display for Output {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        writeln!(f, "Program:\n{}", self.program)?;
-        writeln!(f, "CMR:\n{}", self.cmr)?;
-        writeln!(f, "Compiler version:\n{}", self.compiler_version)?;
-        writeln!(f, "Target:\n{}", self.target)?;
-        if let Some(witness) = &self.witness {
-            writeln!(f, "Witness:\n{}", witness)?;
-        }
-        if let Some(witness) = &self.abi_meta {
-            writeln!(f, "ABI meta:\n{:?}", witness)?;
-        }
-        Ok(())
-    }
-}
-
-#[derive(Clone, Debug)]
-enum Target {
-    Elements,
-    Bitcoin,
-    Core,
-}
-
-struct TargetParseError(String);
-
-impl fmt::Debug for TargetParseError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(self, f)
-    }
-}
-
-impl fmt::Display for TargetParseError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.0)
-    }
-}
-
-impl std::error::Error for TargetParseError {}
-
-const TARGET_HELP: &str = "Target platform for compilation: elements, bitcoin, or core";
-
-impl fmt::Display for Target {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Target::Elements => f.write_str("elements"),
-            Target::Bitcoin => f.write_str("bitcoin"),
-            Target::Core => f.write_str("core"),
-        }
-    }
-}
-
-impl Target {
-    /// Constructs the jet hinter for this compilation target.
-    fn jet_hinter(&self) -> Box<dyn JetHinter> {
-        match self {
-            Target::Elements => Box::new(ElementsJetHinter::new()),
-            Target::Bitcoin => Box::new(BitcoinJetHinter::new()),
-            Target::Core => Box::new(CoreJetHinter::new()),
-        }
-    }
-}
-
-impl FromStr for Target {
-    type Err = TargetParseError;
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match s {
-            "elements" => Ok(Target::Elements),
-            "bitcoin" => Ok(Target::Bitcoin),
-            "core" => Ok(Target::Core),
-            _ => Err(TargetParseError(format!(
-                "Unknown target: {}. Use one of: elements, bitcoin or core",
-                s
-            ))),
-        }
-    }
-}
+use crate::cli::{Output, Target, TARGET_HELP};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let command = {

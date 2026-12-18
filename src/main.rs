@@ -99,6 +99,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     .default_value("elements")
                     .action(ArgAction::Set)
                     .value_parser(clap::value_parser!(Target))
+                    .hide_possible_values(true)
                     .help(TARGET_HELP),
             )
     };
@@ -289,7 +290,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         abi_meta: abi_opt,
         cmr: cmr_hex,
         compiler_version: compiled.compiler_version(),
-        target: target.to_string(),
+        target: *target,
     };
 
     if output_json {

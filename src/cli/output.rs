@@ -2,6 +2,8 @@ use std::fmt;
 
 use simplicityhl::AbiMeta;
 
+use super::target::Target;
+
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 /// The compilation output.
 pub struct Output {
@@ -19,7 +21,7 @@ pub struct Output {
     pub compiler_version: &'static str,
     /// Compilation target used to select the jet set. Different targets can
     /// produce different CMRs from the same source and compiler version.
-    pub target: String,
+    pub target: Target,
 }
 
 impl fmt::Display for Output {

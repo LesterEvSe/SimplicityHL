@@ -4,18 +4,18 @@ use std::sync::Arc;
 
 use base64::display::Base64Display;
 use base64::engine::general_purpose::STANDARD;
-use clap::ArgMatches;
 use simplicityhl::error::should_color;
 use simplicityhl::resolution::{DependencyMap, DependencyMapBuilder};
 use simplicityhl::source::{CanonPath, CanonSourceFile};
 use simplicityhl::version::SimcDirective;
 #[cfg(feature = "serde")]
 use simplicityhl::UnresolvedValues;
-use simplicityhl::{Arguments, TemplateAst, UnstableFeature, UnstableFeatures};
+use simplicityhl::{Arguments, TemplateAst, UnstableFeatures};
 
 use super::error::CliError;
 use super::output::Output;
 use super::target::Target;
+use super::Cli;
 
 pub struct Inputs {
     source: CanonSourceFile,
@@ -31,64 +31,27 @@ pub struct Inputs {
 }
 
 impl Inputs {
-    pub fn load(matches: &ArgMatches) -> Result<Self, CliError> {
-        #[cfg(not(feature = "serde"))]
-        if matches.contains_id("args_file") {
-            return Err(CliError::Message(
-                "Program was compiled without the 'serde' feature and cannot process .args files."
-                    .to_string(),
-            ));
-        }
-        #[cfg(not(feature = "serde"))]
-        if matches.contains_id("wit_file") {
-            return Err(CliError::Message(
-                "Program was compiled without the 'serde' feature and cannot process .wit files."
-                    .to_string(),
-            ));
-        }
-
-        let prog_file = matches.get_one::<String>("prog_file").unwrap();
-        let main_path = CanonPath::canonicalize(Path::new(prog_file))?;
+    pub fn load(cli: &Cli) -> Result<Self, CliError> {
+        let main_path = CanonPath::canonicalize(&cli.prog_file)?;
         let main_text = read_file(main_path.as_path())?;
         // Entry file only; deps are still version-checked in the driver, just not warned.
         if let Some(warning) = SimcDirective::missing_warning(&main_text) {
             eprintln!("Warning: {warning}");
         }
 
-        let root = project_root(
-            &main_path,
-            matches.get_one::<String>("project_root").map(Path::new),
-        )?;
-        let dependencies: Vec<String> = matches
-            .get_many::<String>("dependencies")
-            .unwrap_or_default()
-            .cloned()
-            .collect();
-        let unstable_features = matches
-            .get_many::<UnstableFeature>("unstable_features")
-            .unwrap_or_default()
-            .copied();
-        let target = *matches
-            .get_one::<Target>("target")
-            .expect("target argument should have a default value");
+        let root = project_root(&main_path, cli.project_root.as_deref())?;
 
         Ok(Self {
-            dependencies: load_dependencies(&dependencies, root)?,
+            dependencies: load_dependencies(&cli.dependencies, root)?,
             source: CanonSourceFile::new(main_path, Arc::from(main_text)),
-            unstable_features: UnstableFeatures::new(unstable_features),
-            target,
-            debug: matches.get_flag("debug"),
-            abi: matches.get_flag("abi"),
+            unstable_features: UnstableFeatures::new(cli.unstable_features.iter().copied()),
+            target: cli.target,
+            debug: cli.debug,
+            abi: cli.abi,
             #[cfg(feature = "serde")]
-            arguments: matches
-                .get_one::<String>("args_file")
-                .map(|path| read_values(Path::new(path)))
-                .transpose()?,
+            arguments: cli.args_file.as_deref().map(read_values).transpose()?,
             #[cfg(feature = "serde")]
-            witness: matches
-                .get_one::<String>("wit_file")
-                .map(|path| read_values(Path::new(path)))
-                .transpose()?,
+            witness: cli.wit_file.as_deref().map(read_values).transpose()?,
         })
     }
 
